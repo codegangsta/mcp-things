@@ -22,7 +22,7 @@ from .cache import invalidate_caches_for
 from .input_validation import validate_tag_names, validate_uuid_list
 from .logging_config import get_logger
 from .models import BulkItemError, BulkResult, ToolEnvelope, output_schema_for
-from .reader import read_back
+from .reader import honors_repeating_templates_flag, read_back
 from .resolvers import resolve_list_id
 from .tag_handler import ensure_tags_exist
 from .tool_annotations import TOOL_ANNOTATIONS, tags_for
@@ -274,10 +274,12 @@ def register_batch_tools(mcp: FastMCP):
         timeout=30,
         output_schema=output_schema_for(ToolEnvelope[BulkResult]),
     )
+    @honors_repeating_templates_flag
     async def bulk_complete(
         task_ids: Annotated[list[str] | None, Field(max_length=50)] = None,
         task_title: str | None = None,
         completion_notes: str | None = None,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] Mark one or more tasks complete. Replaces complete-task.
@@ -290,6 +292,10 @@ def register_batch_tools(mcp: FastMCP):
             task_title: Instead of task_ids: a title fragment that matches
                 exactly one open task. Several matches return the list.
             completion_notes: Notes appended to each task before completing.
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         if not task_ids and not task_title:
             raise ToolError("Provide task_ids or task_title.")

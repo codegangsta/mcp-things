@@ -11,6 +11,7 @@ from . import reader as db
 from .formatters import to_dict_todo
 from .logging_config import get_logger
 from .models import ReviewReport, ToolEnvelope, output_schema_for
+from .reader import honors_repeating_templates_flag
 from .settings import get_dashboard_url
 from .tool_annotations import TOOL_ANNOTATIONS, tags_for
 from .tool_results import make_result
@@ -34,7 +35,10 @@ def register_gtd_reflect_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[ReviewReport]),
     )
-    async def daily_review(ctx: Context = None) -> ToolResult:
+    @honors_repeating_templates_flag
+    async def daily_review(
+        include_repeating_templates: bool = False, ctx: Context = None
+    ) -> ToolResult:
         """[tasks-gtd] Get a daily overview following GTD daily review.
 
         GTD Stage: Reflect
@@ -44,6 +48,12 @@ def register_gtd_reflect_tools(mcp: FastMCP):
         - Today's scheduled tasks (hard landscape)
         - Overdue tasks requiring attention
         - Inbox count (items awaiting clarification)
+
+        Args:
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         try:
             from datetime import date
@@ -169,7 +179,10 @@ def register_gtd_reflect_tools(mcp: FastMCP):
         timeout=10,
         output_schema=output_schema_for(ToolEnvelope[ReviewReport]),
     )
-    async def weekly_review(ctx: Context = None) -> ToolResult:
+    @honors_repeating_templates_flag
+    async def weekly_review(
+        include_repeating_templates: bool = False, ctx: Context = None
+    ) -> ToolResult:
         """[tasks-gtd] Comprehensive GTD weekly review.
 
         GTD Stage: Reflect
@@ -181,6 +194,12 @@ def register_gtd_reflect_tools(mcp: FastMCP):
         - Someday/Maybe items to reconsider
         - Completed this week (celebration!)
         - Inbox status
+
+        Args:
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         try:
             from datetime import date

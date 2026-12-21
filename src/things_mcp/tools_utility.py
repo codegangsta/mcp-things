@@ -38,6 +38,7 @@ from .models import (
     TriageInsights,
     output_schema_for,
 )
+from .reader import honors_repeating_templates_flag
 from .resolvers import resolve_item
 from .settings import get_dashboard_url
 from .tool_annotations import TOOL_ANNOTATIONS, tags_for
@@ -64,6 +65,7 @@ def register_utility_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[list[Todo]]),
     )
+    @honors_repeating_templates_flag
     async def search_tasks(
         query: str | None = None,
         status: StatusFilter = None,
@@ -72,6 +74,7 @@ def register_utility_tools(mcp: FastMCP):
         project: str | None = None,
         deadline: str | None = None,
         limit: int = 20,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] Search for tasks by keyword or filters.
@@ -98,6 +101,10 @@ def register_utility_tools(mcp: FastMCP):
             project: Filter by project name or UUID (same as get-tasks)
             deadline: Filter by deadline date
             limit: Maximum results to return (default 20, max 200)
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         # Built-in Things lists are not areas. Reject area="Inbox" (and the other
         # list names) with a clear redirect instead of silently returning empty.
@@ -212,9 +219,11 @@ def register_utility_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[list[Project]]),
     )
+    @honors_repeating_templates_flag
     async def get_projects(
         include_items: bool = False,
         status: StatusFilter = None,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] Get projects from Things (open ones unless `status` says otherwise).
@@ -225,6 +234,10 @@ def register_utility_tools(mcp: FastMCP):
 
         Args:
             include_items: Include tasks within projects
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         statuses = status_list(status, ["incomplete"])
         projects = db.projects(status=statuses) or []
@@ -288,7 +301,12 @@ def register_utility_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[Project]),
     )
-    async def get_project(name_or_uuid: str, ctx: Context = None) -> ToolResult:
+    @honors_repeating_templates_flag
+    async def get_project(
+        name_or_uuid: str,
+        include_repeating_templates: bool = False,
+        ctx: Context = None,
+    ) -> ToolResult:
         """[tasks-gtd] Get a single project with full detail by name or UUID.
 
         Use when: You need full detail on a specific project — its tasks, notes,
@@ -296,6 +314,10 @@ def register_utility_tools(mcp: FastMCP):
 
         Args:
             name_or_uuid: Project name (case-insensitive) or UUID
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         try:
             project = resolve_item(name_or_uuid, "project")

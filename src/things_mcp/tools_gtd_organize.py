@@ -18,7 +18,7 @@ from .cache import invalidate_caches_for
 from .input_validation import validate_name, validate_notes_length, validate_tag_names
 from .logging_config import get_logger
 from .models import ToolEnvelope, WriteResult, output_schema_for
-from .reader import read_back
+from .reader import honors_repeating_templates_flag, read_back
 from .repeat import Rule, parse_rule, with_rule
 from .resolvers import resolve_list_id
 from .tag_handler import ensure_tags_exist
@@ -746,6 +746,7 @@ def register_gtd_organize_tools(mcp: FastMCP):
         timeout=30,
         output_schema=output_schema_for(ToolEnvelope[WriteResult]),
     )
+    @honors_repeating_templates_flag
     async def modify_task(
         task_id: str | None = None,
         task_title: str | None = None,
@@ -771,6 +772,7 @@ def register_gtd_organize_tools(mcp: FastMCP):
         canceled: bool | None = None,
         duplicate: bool | None = None,
         repeat: str | None = None,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] General task modification for updates not covered by specific tools.
@@ -842,6 +844,10 @@ def register_gtd_organize_tools(mcp: FastMCP):
                 a "🔁 repeat:" notes line and mcp-things creates the next
                 occurrence after this one is completed. Pass "none" to stop.
                 Rejected for to-dos that Things already repeats natively.
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         if not task_id and not task_title:
             _error_result("Provide either task_id or task_title to identify the task.")

@@ -27,7 +27,7 @@ from .models import (
     WriteResult,
     output_schema_for,
 )
-from .reader import read_back
+from .reader import honors_repeating_templates_flag, read_back
 from .settings import get_dashboard_url
 from .tag_handler import ensure_tags_exist
 from .tool_annotations import TOOL_ANNOTATIONS, tags_for
@@ -75,6 +75,7 @@ def register_gtd_core_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[list[Todo]]),
     )
+    @honors_repeating_templates_flag
     async def get_tasks(
         view: Literal[
             "inbox",
@@ -96,6 +97,7 @@ def register_gtd_core_tools(mcp: FastMCP):
         status: StatusFilter = None,
         include_completed: bool = False,
         limit: int = 50,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] Get tasks filtered by view, status, context, energy, and time available.
@@ -138,6 +140,10 @@ def register_gtd_core_tools(mcp: FastMCP):
             include_completed: Deprecated, use status. True means
                 status=["incomplete", "completed"]; ignored when status is set.
             limit: Maximum number of tasks to return (default 50, max 200)
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
 
         Examples:
             get_tasks(view="today") - What's scheduled for today?
@@ -332,10 +338,12 @@ def register_gtd_core_tools(mcp: FastMCP):
         timeout=5,
         output_schema=output_schema_for(ToolEnvelope[FocusResult]),
     )
+    @honors_repeating_templates_flag
     async def focus_mode(
         context: str | None = None,
         energy: str | None = None,
         time_available: str | None = None,
+        include_repeating_templates: bool = False,
         ctx: Context = None,
     ) -> ToolResult:
         """[tasks-gtd] Get the single most important task to work on right now.
@@ -353,6 +361,10 @@ def register_gtd_core_tools(mcp: FastMCP):
             context: Current GTD context (e.g., "@computer", "@phone")
             energy: Current energy level (e.g., "high-energy", "low-energy")
             time_available: Available time (e.g., "5min", "15min", "30min")
+            include_repeating_templates: Also return repeating templates: the
+                forever-open originals Things copies each repeating to-do or project
+                from, and the to-dos inside a template project. Off by default, so
+                only the dated copies show.
         """
         try:
             from datetime import date
