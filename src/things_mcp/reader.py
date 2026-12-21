@@ -10,12 +10,57 @@ The SQLite reader is preferred for performance; things-py is the fallback.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
+import functools
+import inspect
 import logging
+from collections.abc import Iterator
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 _reader = None
+
+# Whether list reads return Things' repeating templates (the forever-open
+# originals a repeating to-do or project is copied from) and the to-dos inside
+# a template project. Off by default: the dated copy is the one to act on, and
+# the template's identical titles make title matching ambiguous. Tools flip it
+# for one call with ``repeating_templates(True)``.
+_include_templates: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "include_repeating_templates", default=False
+)
+
+
+@contextlib.contextmanager
+def repeating_templates(include: bool) -> Iterator[None]:
+    """Show (``True``) or hide repeating templates for reads in this block."""
+    token = _include_templates.set(bool(include))
+    try:
+        yield
+    finally:
+        _include_templates.reset(token)
+
+
+def honors_repeating_templates_flag(fn):
+    """Scope a tool's reads to its ``include_repeating_templates`` argument.
+
+    Put it under ``@mcp.tool``; the tool declares the argument itself, so it
+    appears in the tool's schema (``functools.wraps`` keeps the signature).
+    """
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        bound = sig.bind_partial(*args, **kwargs).arguments
+        with repeating_templates(bound.get("include_repeating_templates", False)):
+            return await fn(*args, **kwargs)
+
+    return wrapper
+
+
+def _templates_kw() -> dict[str, bool]:
+    return {"include_repeating_templates": _include_templates.get()}
 
 
 def _get_sqlite_reader():
@@ -110,7 +155,7 @@ async def read_back(titles: list[str], since: float) -> dict[str, dict[str, Any]
 def inbox() -> list[dict[str, Any]]:
     r = _get_sqlite_reader()
     if r:
-        rows = r.get_inbox()
+        rows = r.get_inbox(**_templates_kw())
     else:
         import things
 
@@ -121,7 +166,7 @@ def inbox() -> list[dict[str, Any]]:
 def today() -> list[dict[str, Any]]:
     r = _get_sqlite_reader()
     if r:
-        return r.get_today()
+        return r.get_today(**_templates_kw())
     import things
 
     return things.today()
@@ -130,7 +175,7 @@ def today() -> list[dict[str, Any]]:
 def upcoming() -> list[dict[str, Any]]:
     r = _get_sqlite_reader()
     if r:
-        return r.get_upcoming()
+        return r.get_upcoming(**_templates_kw())
     import things
 
     return things.upcoming()
@@ -139,7 +184,7 @@ def upcoming() -> list[dict[str, Any]]:
 def anytime() -> list[dict[str, Any]]:
     r = _get_sqlite_reader()
     if r:
-        return r.get_anytime()
+        return r.get_anytime(**_templates_kw())
     import things
 
     return things.anytime()
@@ -148,7 +193,7 @@ def anytime() -> list[dict[str, Any]]:
 def someday() -> list[dict[str, Any]]:
     r = _get_sqlite_reader()
     if r:
-        return r.get_someday()
+        return r.get_someday(**_templates_kw())
     import things
 
     return things.someday()
@@ -164,7 +209,7 @@ def todos(**kwargs) -> list[dict[str, Any]]:
         return _each_status(todos, **kwargs)
     r = _get_sqlite_reader()
     if r:
-        rows = r.get_todos(**kwargs)
+        rows = r.get_todos(**kwargs, **_templates_kw())
     else:
         import things
 
@@ -186,7 +231,7 @@ def projects(**kwargs) -> list[dict[str, Any]]:
         return _each_status(projects, **kwargs)
     r = _get_sqlite_reader()
     if r:
-        return r.get_projects(**kwargs)
+        return r.get_projects(**kwargs, **_templates_kw())
     import things
 
     return things.projects(**kwargs)
@@ -215,7 +260,7 @@ def search(query: str, status: str | list[str] = "incomplete") -> list[dict[str,
         return [row for s in status for row in search(query, s)]
     r = _get_sqlite_reader()
     if r:
-        rows = r.search(query, status=status)
+        rows = r.search(query, status=status, **_templates_kw())
     else:
         import things
 

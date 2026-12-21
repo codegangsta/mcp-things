@@ -220,6 +220,28 @@ _TASK_SELECT = f"""
 
 # Common WHERE fragments
 _NOT_RECURRING = "TASK.rt1_recurrenceRule IS NULL"
+# A repeating *project* template's to-dos carry no recurrence columns of their
+# own; only the project (reached directly or via a heading) does. Things keeps
+# the template open forever, so without this its steps show up next to the
+# dated copy Things generated from it.
+_NOT_IN_TEMPLATE = (
+    "PROJECT.rt1_recurrenceRule IS NULL "
+    "AND PROJECT_OF_HEADING.rt1_recurrenceRule IS NULL"
+)
+
+
+def _templates_sql(include_repeating_templates: bool) -> str:
+    """WHERE fragment that hides repeating templates unless asked for them.
+
+    Hides both a template itself (a to-do or project with a recurrence rule)
+    and every to-do inside a template project. The dated copies Things
+    generates (``rt1_repeatingTemplate`` set, no rule) always pass.
+    """
+    if include_repeating_templates:
+        return "1 = 1"
+    return f"{_NOT_RECURRING} AND {_NOT_IN_TEMPLATE}"
+
+
 _NOT_TRASHED = "TASK.trashed = 0"
 _IS_INCOMPLETE = f"TASK.status = {STATUS_INCOMPLETE}"
 _CONTEXT_NOT_TRASHED = (
@@ -456,12 +478,14 @@ class ThingsSQLiteReader:
 
     # -- public read API ------------------------------------------------------
 
-    def get_inbox(self) -> list[dict[str, Any]]:
+    def get_inbox(
+        self, *, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """Items in the Inbox (start=0, incomplete, not trashed, not recurring)."""
         sql = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_INBOX}
@@ -477,7 +501,9 @@ class ThingsSQLiteReader:
         result = self._execute_with_fallback(sql, (), _fallback)
         return self._enrich_tasks(result)
 
-    def get_today(self) -> list[dict[str, Any]]:
+    def get_today(
+        self, *, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """
         Items in Today view.
 
@@ -488,7 +514,7 @@ class ThingsSQLiteReader:
         sql_regular = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_ANYTIME}
@@ -500,7 +526,7 @@ class ThingsSQLiteReader:
         sql_scheduled = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_SOMEDAY}
@@ -513,7 +539,7 @@ class ThingsSQLiteReader:
         sql_overdue = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.{DATE_START} IS NULL
@@ -545,12 +571,14 @@ class ThingsSQLiteReader:
             logger.warning("SQLite reader get_today failed: %s", exc)
             return _fallback()
 
-    def get_upcoming(self) -> list[dict[str, Any]]:
+    def get_upcoming(
+        self, *, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """Items with a future start date and start=Someday."""
         sql = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_SOMEDAY}
@@ -568,12 +596,14 @@ class ThingsSQLiteReader:
         result = self._execute_with_fallback(sql, (), _fallback)
         return self._enrich_tasks(result)
 
-    def get_anytime(self) -> list[dict[str, Any]]:
+    def get_anytime(
+        self, *, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """Items with start=Anytime."""
         sql = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_ANYTIME}
@@ -589,12 +619,14 @@ class ThingsSQLiteReader:
         result = self._execute_with_fallback(sql, (), _fallback)
         return self._enrich_tasks(result)
 
-    def get_someday(self) -> list[dict[str, Any]]:
+    def get_someday(
+        self, *, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """Items with start=Someday and no start_date."""
         sql = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND {_IS_INCOMPLETE}
                 AND TASK.start = {START_SOMEDAY}
@@ -619,6 +651,7 @@ class ThingsSQLiteReader:
         area: str | None = None,
         tag: str | None = None,
         deadline: bool | None = None,
+        include_repeating_templates: bool = False,
     ) -> list[dict[str, Any]]:
         """
         Filtered to-do query.
@@ -631,7 +664,7 @@ class ThingsSQLiteReader:
             deadline: True = has deadline, False = no deadline, None = any
         """
         conditions = [
-            _NOT_RECURRING,
+            _templates_sql(include_repeating_templates),
             _NOT_TRASHED,
             f"TASK.type = {TYPE_TODO}",
         ]
@@ -699,7 +732,9 @@ class ThingsSQLiteReader:
         result = self._execute_with_fallback(sql, tuple(params), _fallback)
         return self._enrich_tasks(result)
 
-    def get_projects(self, *, status: str | None = None) -> list[dict[str, Any]]:
+    def get_projects(
+        self, *, status: str | None = None, include_repeating_templates: bool = False
+    ) -> list[dict[str, Any]]:
         """
         Project list.
 
@@ -707,7 +742,7 @@ class ThingsSQLiteReader:
             status: 'incomplete' (default), 'completed', 'canceled', or None
         """
         conditions = [
-            _NOT_RECURRING,
+            _templates_sql(include_repeating_templates),
             _NOT_TRASHED,
             f"TASK.type = {TYPE_PROJECT}",
         ]
@@ -804,7 +839,13 @@ class ThingsSQLiteReader:
 
         return result
 
-    def search(self, query: str, status: str = "incomplete") -> list[dict[str, Any]]:
+    def search(
+        self,
+        query: str,
+        status: str = "incomplete",
+        *,
+        include_repeating_templates: bool = False,
+    ) -> list[dict[str, Any]]:
         """
         Search tasks by title and notes using LIKE.
 
@@ -824,7 +865,7 @@ class ThingsSQLiteReader:
         sql = f"""
             {_TASK_SELECT}
             WHERE
-                {_NOT_RECURRING}
+                {_templates_sql(include_repeating_templates)}
                 AND {_NOT_TRASHED}
                 AND TASK.status = {status_val}
                 AND (
